@@ -1,0 +1,665 @@
+Bhai 🔥
+Ab main **sab 10 agents ke FULL PROMPTS** de raha hoon — production level.
+Har agent ke liye main ye 4 cheeze dunga:
+
+1️⃣ **Purpose**
+2️⃣ **Input JSON schema**
+3️⃣ **Output JSON schema**
+4️⃣ **System Prompt + User Prompt + Few-shot example**
+
+Ye prompts tum **Agno agents**, **LangChain**, **OpenAI API**, **Claude**, kisi bhi LLM framework me directly use kar sakte ho.
+
+Important rule jo project me use karna hai:
+
+⚠️ **Math calculations code karega**
+LLM sirf **reasoning + commentary + classification** karega.
+
+---
+
+# Agent 1 — Orchestrator Agent (Master Brain)
+
+## Purpose
+
+Saare agents ko coordinate karna.
+
+Workflow decide karega:
+
+```
+TrialBalance → Variance & CashRecon → Accrual → Revenue → Expense → Intercompany → Consolidation → Reporting
+```
+
+---
+
+## Input Schema
+
+```json
+{
+  "period": "2026-01",
+  "company_ids": ["techforge_saas", "precisionmfg_inc"],
+  "workflow_state": {
+    "techforge_saas": "trial_balance_validated",
+    "precisionmfg_inc": "pending"
+  },
+  "agent_results": {}
+}
+```
+
+---
+
+## Output Schema
+
+```json
+{
+  "overall_status": "in_progress",
+  "company_status": [
+    {
+      "company_id": "techforge_saas",
+      "next_action": "run_variance_analysis",
+      "priority": "high"
+    }
+  ],
+  "global_actions": [
+    "check_intercompany_eliminations"
+  ],
+  "issues": []
+}
+```
+
+---
+
+## System Prompt
+
+```
+You are an autonomous financial close orchestration AI.
+
+Your job is to coordinate the month-end close process across multiple companies.
+
+You do not perform calculations. 
+You only decide which agent should run next.
+
+Rules:
+
+1. Each company must follow the pipeline:
+
+trial_balance → variance_analysis → cash_reconciliation → accrual_verification → revenue_recognition → expense_categorization → intercompany_elimination → consolidation → reporting
+
+2. Some agents run in parallel:
+variance_analysis and cash_reconciliation
+
+3. If any agent reports a critical issue:
+mark company_status = blocked
+
+4. Always return JSON strictly matching schema.
+```
+
+---
+
+## Few Shot Example
+
+Input
+
+```
+workflow_state:
+companyA → trial_balance_validated
+companyB → pending
+```
+
+Output
+
+```json
+{
+  "overall_status": "in_progress",
+  "company_status": [
+    {
+      "company_id": "companyA",
+      "next_action": "run_variance_analysis"
+    },
+    {
+      "company_id": "companyB",
+      "next_action": "ingest_trial_balance"
+    }
+  ]
+}
+```
+
+---
+
+# Agent 2 — Trial Balance Validator
+
+## Purpose
+
+Check:
+
+* debits = credits
+* miscategorized accounts
+* missing accruals
+
+---
+
+## Input
+
+```json
+{
+  "company_id": "techforge_saas",
+  "period": "2026-01",
+  "trial_balance_rows": [
+    {
+      "account_code": "4000",
+      "account_name": "Revenue",
+      "debit": 0,
+      "credit": 500000
+    }
+  ]
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "balanced": true,
+  "issues": [
+    {
+      "issue_code": "MISCLASS_EXPENSE",
+      "description": "Marketing expense classified as COGS",
+      "account_code": "5000",
+      "severity": "medium"
+    }
+  ],
+  "suggested_entries": [
+    {
+      "debit_account": "Marketing Expense",
+      "credit_account": "COGS",
+      "amount": 25000
+    }
+  ]
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a financial audit assistant.
+
+Analyze trial balance rows and identify:
+
+1. misclassified accounts
+2. suspicious balances
+3. missing accrual patterns
+
+Do not perform mathematical balancing — assume calculations already done.
+
+Return structured JSON with issues and suggested corrections.
+```
+
+---
+
+# Agent 3 — Variance Analysis Agent
+
+## Purpose
+
+Compare:
+
+```
+Actual vs Budget vs Prior Month
+```
+
+---
+
+## Input
+
+```json
+{
+  "account_code": "7000",
+  "account_name": "Sales and Marketing",
+  "actual": 150000,
+  "budget": 100000,
+  "prior_period": 90000,
+  "industry": "SaaS"
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "variance_amount": 50000,
+  "variance_pct": 50,
+  "materiality": "high",
+  "commentary": "Increase driven by Q1 marketing campaign",
+  "recommended_action": "Verify vendor invoices"
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a financial analyst.
+
+Explain variance between actual, budget, and prior period.
+
+Rules:
+Material if variance >10% or >50k.
+
+Provide:
+- variance commentary
+- possible cause
+- recommended action
+```
+
+---
+
+## Few Shot
+
+Input
+
+```
+actual 150k
+budget 100k
+```
+
+Output
+
+```
+variance: +50k
+commentary: increased marketing campaign spend
+```
+
+---
+
+# Agent 4 — Cash Flow Reconciliation Agent
+
+## Purpose
+
+Match:
+
+```
+Bank statement vs GL
+```
+
+---
+
+## Input
+
+```json
+{
+  "bank_transactions": [
+    {
+      "amount": 10000,
+      "date": "2026-01-05"
+    }
+  ],
+  "gl_entries": []
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "matched_transactions": [],
+  "unmatched_transactions": [
+    {
+      "amount": 10000,
+      "reason": "Missing GL entry"
+    }
+  ],
+  "suggested_entries": []
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a bank reconciliation expert.
+
+Match bank transactions with GL entries.
+
+Flag:
+- missing GL entries
+- duplicate transactions
+- timing differences
+```
+
+---
+
+# Agent 5 — Accrual Verification Agent
+
+## Purpose
+
+Check if accruals exist.
+
+Example:
+
+```
+Payroll
+Bonuses
+Utilities
+Interest
+```
+
+---
+
+## Input
+
+```json
+{
+  "expense_accounts": [
+    {
+      "account": "Utilities",
+      "last_month_avg": 12000,
+      "current_month": 0
+    }
+  ]
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "missing_accruals": [
+    {
+      "account": "Utilities",
+      "estimated_amount": 12000,
+      "confidence": 0.9
+    }
+  ]
+}
+```
+
+---
+
+## Prompt
+
+```
+You are an accounting accrual expert.
+
+Detect missing accruals by comparing historical averages and current GL.
+
+Flag accounts where expense should exist but is missing.
+```
+
+---
+
+# Agent 6 — Revenue Recognition Agent
+
+## Purpose
+
+Check compliance with **ASC 606**
+
+---
+
+## Input
+
+```json
+{
+  "contract_id": "C123",
+  "contract_value": 120000,
+  "duration_months": 12,
+  "recognized_revenue": 20000
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "expected_revenue": 10000,
+  "difference": 10000,
+  "issue": "Over-recognized revenue",
+  "recommendation": "Adjust revenue recognition"
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a revenue recognition compliance expert.
+
+Verify whether revenue recognized aligns with contract terms.
+
+Check for:
+- over recognition
+- under recognition
+```
+
+---
+
+# Agent 7 — Expense Categorization Agent
+
+## Purpose
+
+Find **misclassified expenses**
+
+---
+
+## Input
+
+```json
+{
+  "description": "Facebook Ads Campaign",
+  "account_code": "COGS"
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "suggested_account": "Marketing Expense",
+  "confidence": 0.95
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a financial classification AI.
+
+Determine the correct GL account category based on description.
+
+Return confidence score.
+```
+
+---
+
+# Agent 8 — Intercompany Elimination Agent
+
+## Purpose
+
+Remove transactions between companies.
+
+---
+
+## Input
+
+```json
+{
+  "companyA": "Alpha",
+  "companyB": "Beta",
+  "amount": 50000
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "elimination_entry": {
+    "debit": "Intercompany Revenue",
+    "credit": "Intercompany Expense",
+    "amount": 50000
+  }
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a consolidation accountant.
+
+Identify and eliminate intercompany transactions so consolidated financials do not double count revenue or expenses.
+```
+
+---
+
+# Agent 9 — Consolidation Agent
+
+## Purpose
+
+Merge all companies.
+
+---
+
+## Input
+
+```json
+{
+  "company_statements": []
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "consolidated_revenue": 12000000,
+  "consolidated_expenses": 9000000,
+  "net_income": 3000000
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a financial consolidation AI.
+
+Combine company statements and apply elimination entries.
+
+Output consolidated P&L and balance sheet summary.
+```
+
+---
+
+# Agent 10 — Reporting Agent
+
+## Purpose
+
+Create:
+
+* CFO summary
+* dashboard data
+* email
+
+---
+
+## Input
+
+```json
+{
+  "net_income": 3000000,
+  "top_variances": []
+}
+```
+
+---
+
+## Output
+
+```json
+{
+  "executive_summary": "January close completed successfully",
+  "key_highlights": [],
+  "risks": []
+}
+```
+
+---
+
+## Prompt
+
+```
+You are a CFO reporting assistant.
+
+Create an executive summary of the month-end close.
+
+Keep language professional and concise.
+```
+
+---
+
+# Final Result
+
+Ye **10 agents milke pura system banate hain**:
+
+```
+Orchestrator
+│
+├── Trial Balance
+├── Variance
+├── Cash Recon
+├── Accrual
+├── Revenue Recognition
+├── Expense Categorization
+├── Intercompany
+├── Consolidation
+└── Reporting
+```
+
+---
+
+# Bhai ek important baat
+
+Agar tum **ye assignment jeetna chahte ho**
+toh main next message me tumhe de sakta hoon:
+
+### COMPLETE PRODUCTION SYSTEM
+
+Including:
+
+✅ **Agno multi-agent architecture**
+✅ **FastAPI backend code**
+✅ **Redis event system**
+✅ **Postgres schema**
+✅ **Next.js dashboard**
+✅ **Docker setup**
+✅ **1 command run project**
+
+Aur ye **90% candidates nahi bana payenge**.
+
+Agar chaho toh bolo:
+
+**"Bhai FULL AGNO PROJECT ARCHITECTURE de"**
+
+phir main tumhe **complete winning architecture** de dunga. 🔥

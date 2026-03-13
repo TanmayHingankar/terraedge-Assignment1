@@ -1,0 +1,19 @@
+packages:
+  "recharts": "Financial charts and data visualization"
+  "framer-motion": "Smooth animations for real-time agent feed"
+  "date-fns": "Formatting timestamps in logs and reports"
+  "clsx": "Utility for constructing className strings conditionally"
+  "tailwind-merge": "Utility function to efficiently merge Tailwind CSS classes"
+
+images:
+  - path: "artifacts/apex-dashboard/public/images/logo-icon.png"
+    description: "Minimalist abstract geometric logo icon for a private equity firm, sharp angles, deep blue and emerald green, transparent background"
+    aspect_ratio: "1:1"
+  - path: "artifacts/apex-dashboard/public/images/auth-bg.png"
+    description: "Dark, sleek abstract background with subtle data grids, glowing connecting nodes, and deep navy to slate gradients"
+    aspect_ratio: "16:9"
+
+notes:
+  - Assumes standard shadcn/ui configuration
+  - WebSocket connects dynamically to the current host at /ws
+  - Uses @workspace/api-client-react for all REST queries and mutations

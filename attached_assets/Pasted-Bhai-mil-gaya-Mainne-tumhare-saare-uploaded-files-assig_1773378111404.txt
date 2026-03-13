@@ -1,0 +1,489 @@
+Bhai — mil gaya. 👊
+Mainne tumhare saare uploaded files (assignment spec, dataset spec, data-generator script, README) **detail se** padhe aur ab main ek *in-depth analysis + action plan + production-ready prompt set* de raha hoon jo tum seedha use karke poora system (Agno agents, frontend, backend, infra, tests) bana sakte ho — aur evaluation criteria bhi clear pass karwa dega. Neeche step-by-step hai: analysis, architecture, sprint plan, repo structure, agent-by-agent design + exact LLM prompt templates (JSON I/O + examples), validation & testing checklist, aur delivery checklist. Mainne relevant source files bhi reference kiye hain.
+
+> Files referenced: assignment spec (month-end orchestration), dataset spec, data generator script, developer assessment README.    
+
+# 1) Quick executive summary (what I’ll deliver in this message)
+
+* Deep analysis of requirements & gaps (from your files).  
+* Clear architecture (agents, events, DB, queues, infra).
+* Detailed agent specs (inputs, outputs, responsibilities).
+* Production-ready LLM prompt templates for **each agent** (ready to paste into code).
+* Validation & automated tests plan to satisfy evaluation criteria.
+* Sprint-by-sprint implementation plan + repo layout + Docker hints.
+* A “strong single prompt” (meta-prompt) you can give to Agno master/orchestrator to bootstrap the whole project — plus per-agent prompts.
+
+---
+
+# 2) High-level gaps & opportunities (from files)
+
+* **Good**: Very clear evaluation criteria, dataset shapes, and required agents list.  
+* **Gaps to fill (so you score high)**:
+
+  1. Concrete **message/event schemas** between agents (Redis keys / event names) — required for reliable handoffs.
+  2. **Exact JSON output schema** for each LLM response (so downstream agents can parse deterministically).
+  3. **Automated validation scripts** to prove Debits=Credits, Assets=Liabilities+Equity, etc. (data generator exists — use it). 
+  4. **Test harness** to replay datasets and validate autonomous execution (scheduling + event-driven).
+  5. UI acceptance tests showing real-time WebSocket updates (for UI/UX points).
+* I will provide all these concretely below.
+
+---
+
+# 3) Proposed overall architecture (concise)
+
+* **Frontend**: Next.js (App Router) + React + TypeScript + Tailwind + shadcn/ui. WebSocket client (socket.io). Charts with Recharts/Tremor.
+* **Backend**: FastAPI (Python) or NestJS (Node) — I recommend **FastAPI** (type hints, integrates well with Celery). Use SQLAlchemy + Alembic. 
+* **Database**: PostgreSQL (seeded with provided sample data). 
+* **Agent runtime**: Agno Framework managing agents (each agent = isolated service/task). Use **Celery** (or Agno native workers) + Redis for shared memory + Redis pub/sub for events. 
+* **LLM**: Use Claude / OpenAI / Gemini as LLM provider. Wrap calls with an LLM adapter that enforces few-shot + output JSON schema validation.
+* **Queue & State**: Redis for workflow state machine and short-lived caches; Postgres for persistent state/audit trail.
+* **Email**: Resend / SendGrid via Jinja2 templates.
+* **Infra**: Docker Compose for dev; orchestration pipeline for prod (optional). 
+
+---
+
+# 4) Repo layout (recommended)
+
+```
+/repo-root
+├── backend/
+│   ├── app/
+│   │   ├── agents/                # agent implementations (Orchestrator + 10 agents)
+│   │   ├── api/                   # FastAPI endpoints
+│   │   ├── models/                # SQLAlchemy models + Alembic migrations
+│   │   ├── llm/                   # LLM adapter + prompt templates
+│   │   └── tasks/                 # Celery tasks
+│   ├── Dockerfile
+│   └── docker-compose.yml
+├── frontend/
+│   ├── app/                       # Next.js app router
+│   ├── components/
+│   └── Dockerfile
+├── infra/
+│   ├── docker-compose.yml         # Compose bringing postgres, redis, backend, frontend
+│   └── .env.example
+├── dataset/                       # place generated sample data here (from script)
+│   └── README_dataset.md
+├── scripts/
+│   ├── generate_assignment_data.py  # your uploaded script. :contentReference[oaicite:13]{index=13}
+│   └── validate_data.py
+└── README_MASTER.md               # assignment README (your uploaded). :contentReference[oaicite:14]{index=14}
+```
+
+---
+
+# 5) Workflow & event design (concrete)
+
+Use **Redis Pub/Sub** channels and a persistent workflow state table in Postgres.
+
+## Event names (strings)
+
+* `trial_balance.ingested:{company_id}:{period}`
+* `trial_balance.validated:{company_id}:{period}`
+* `variance.analysis.completed:{company_id}:{period}`
+* `accrual.verification.completed:{company_id}:{period}`
+* `intercompany.elimination.completed:{period}`
+* `consolidation.completed:{period}`
+* `reporting.completed:{period}`
+
+## Shared memory keys (in Redis)
+
+* `workflow:{company_id}:{period}` → JSON containing `status`, `agent_states`, `issues[]`, `last_updated`
+* `agent.task.queue` → Celery/Agno queue names
+
+Agents should **emit** events on success/fail and **write to workflow** atomically. Retries use exponential backoff with a max of 5 retries.
+
+---
+
+# 6) Database / schema (key tables)
+
+* `companies` (metadata)
+* `trial_balances` (raw CSV rows)
+* `workflows` (company, period, status, progress)
+* `agent_logs` (agent_name, company, period, status, message, payload, timestamp)
+* `journal_entries` (auto-generated adjusting entries)
+* `reports` (PDF / metadata)
+
+Design primaries & indexes for `company_id, period`.
+
+---
+
+# 7) Agent-by-agent detailed spec + LLM prompt templates
+
+**Important**: For each agent I give:
+
+* Purpose
+* Input schema
+* Output schema (JSON)
+* Edge cases / validation rules
+* Production-ready LLM prompt (system + user + few-shot) — use directly with your LLM adapter and then run JSON Schema validation on output.
+
+I'll show 3 agents in full detail here, then list concise templates for the rest (to keep reply readable). If you want, I can paste all 10 fully expanded in the next message — but I’ll include strong templates for each.
+
+---
+
+## 7.1 Orchestrator Agent (Master Controller) — central meta-prompt
+
+**Purpose**: coordinate per-company execution, trigger parallel groups, aggregate statuses, escalate issues to humans, send executive summary daily.
+
+**Input**:
+
+```json
+{
+  "company_ids": ["techforge_saas","precisionmfg_inc", "..."],
+  "period": "2026-01",
+  "schedule_type": "monthly_close"  // or "hourly_during_close_week"
+}
+```
+
+**Output** (workflow state summary):
+
+```json
+{
+  "period":"2026-01",
+  "overall_status":"in_progress|completed|error",
+  "company_statuses":[
+    {"company_id":"techforge_saas","status":"complete|in_progress|blocked","progress_pct":60, "issues_count":2}
+  ],
+  "top_issues":[ {"company_id":"precisionmfg_inc","issue":"Missing accrual: December bonuses", "severity":"critical"} ],
+  "next_actions":[ {"company_id":"techforge_saas","action":"run_variance_analysis"} ]
+}
+```
+
+**Orchestrator prompt (system + user)**:
+
+```
+SYSTEM:
+You are the Orchestrator agent for Apex Capital Partners month-end close platform. 
+You DO NOT perform accounting calculations yourself; you coordinate agents, evaluate their statuses, prioritize escalations and produce executive summaries. Always output valid JSON that matches the schema in the "OUTPUT_SCHEMA" section.
+
+OUTPUT_SCHEMA: <paste the JSON schema shown above>
+
+USER:
+Input: {company_ids}, period {period}, schedule_type {schedule_type}.
+For each company:
+1. Check workflow state in Redis.
+2. If trial_balance not ingested -> emit event 'ingest_needed' and set company_status blocked.
+3. If trial_balance validated -> trigger Variance Analysis and Cash Flow Recon in parallel.
+4. For sequential group (Accrual->RevRec->Expense Categorization), start next when prior returns success.
+5. After cross-company Intercompany Elimination, run Consolidation and Reporting.
+6. Prioritize any issues with severity 'critical' for immediate email to CFOs.
+
+Return final JSON object with: company_statuses, top_issues (max 10 sorted by severity+materiality), next_actions (commands for agents), overall_status.
+```
+
+**Implementation notes**:
+
+* Orchestrator should be deterministic. Keep all decisions logged in `agent_logs`.
+* If any agent returns `needs_human` flag, escalate via email with link to issue in UI.
+
+---
+
+## 7.2 Trial Balance Validator Agent
+
+**Purpose**: ingest trial balance CSV for a company+period, validate debits=credits, detect miscategorized accounts, missing accruals and produce reconciliation issues.
+
+**Input**:
+
+```json
+{
+  "company_id":"techforge_saas",
+  "period":"2026-01",
+  "file_url":"s3://.../trial_balances/techforge_saas_2026_01.csv"
+}
+```
+
+**Output**:
+
+```json
+{
+  "company_id":"techforge_saas",
+  "period":"2026-01",
+  "balanced": true,
+  "total_debits": 12345678.0,
+  "total_credits": 12345678.0,
+  "issues":[
+     {"code":"MIS_CAT_01","description":"Marketing spend found in COGS account 5000", "account_code":5000, "amount":75000, "severity":"medium"},
+     {"code":"MISSING_ACCRUAL","description":"Bonus accrual likely missing (expected ~X)", "estimated_amount":50000, "severity":"high"}
+  ],
+  "reconciliation_entries":[
+    {"account_code":3000,"adjustment_debit":0,"adjustment_credit":10000,"reason":"balancing entry"}
+  ]
+}
+```
+
+**Validation rules**:
+
+* Debits == Credits within epsilon 0.01.
+* Gross checks: Assets == Liabilities + Equity (tolerance 0.5%).
+* Identify anomalies: material miscategorization if > threshold (e.g., >$10k or >1% of revenue).
+
+**LLM prompt for commentary only** (not used for numeric balancing):
+
+```
+SYSTEM: You are a financial assistant that writes concise issue descriptions and suggested corrections. Output JSON "issues" only.
+USER: Analyze the trial balance rows (presented as CSV rows). Provide "issues" array as described, with clear codes. For each issue include severity and recommended fix (journal entry suggestion).
+ASSISTANT_EXAMPLE:
+Input: ... (show sample few lines) 
+Output: { "issues": [...] }
+```
+
+**Implementation note**:
+
+* Balancing must be computed deterministically in Python (do not rely on LLM for math). Use LLM only for classification/commentary & suggested journal entries (text + suggested debit/credit amounts already computed by deterministic logic).
+
+---
+
+## 7.3 Variance Analysis Agent (full template)
+
+**Purpose**: Compare actual vs budget and prior month; identify material variances; generate AI commentary & likely reasons.
+
+**Input**:
+
+```json
+{
+ "company_id":"techforge_saas",
+ "period":"2026-01",
+ "actuals": { "4000": 3750000, "6000": 500000, ...},
+ "budget": { "4000": 3600000, ...},
+ "prior_period": { ... },
+ "company_metadata": { "industry":"SaaS", "revenue_annual":45000000 }
+}
+```
+
+**Output**:
+
+```json
+{
+ "company_id":"techforge_saas",
+ "period":"2026-01",
+ "variances":[
+   {
+     "account_code":7000,
+     "account_name":"Sales and Marketing",
+     "actual":150000,
+     "budget":100000,
+     "variance_amount":50000,
+     "variance_pct":50.0,
+     "materiality":"high",
+     "commentary":"Paid for Q1 lead gen campaign; expected ROI in 3 months. Suggested action: confirm campaign vendor invoices and classify as marketing vs COGS if tied to product onboarding."
+   }
+ ],
+ "top_variances":[...]
+}
+```
+
+**LLM prompt (system + user)**:
+
+```
+SYSTEM: You are a domain-aware financial analyst (SaaS/manufacturing/retail as per company). Your job is to convert numeric deltas into short human-readable commentary and a confidence score (0-1). Always return JSON matching OUTPUT schema.
+USER: Input: actuals, budget, prior_period (dictionaries keyed by account_code), company_metadata. Compute variance_amount and variance_pct, determine materiality by rules: material if abs(variance_amount) > max(50000, 0.05*budget) OR variance_pct > 10%. Prioritize by materiality and magnitude. Output top 10 variances sorted by materiality then amount. For each variance produce recommended next action (e.g., "investigate vendor invoices", "check revenue recognition contract terms", "reclassify expense"), and assign confidence (0-1).
+```
+
+**Implementation note**:
+
+* Compute numbers programmatically; pass numbers to LLM for narrative only. LLM must receive the numeric context and be asked to output only commentary & recommended actions.
+
+---
+
+## 7.4 Short templates for the remaining agents
+
+(Use same pattern: deterministic numeric code in Python, LLM for narrative/reasoning; JSON schema outputs.)
+
+### Accrual Verification Agent
+
+* Input: accrual_schedules, trial_balance.
+* Output: list of accruals missing/incorrect, suggested adjusting JE, confidence, evidence rows.
+* Prompt: ask LLM to explain whether accruals align with schedules and flag missing ones.
+
+### Intercompany Elimination Agent
+
+* Input: intercompany transactions CSV for period across companies.
+* Output: matched IC pairs, unmatched, elimination entries required to net to zero per pair, list of suspicious amounts.
+* Prompt: LLM should prioritize matches by transaction_id and amount tolerance; suggest elimination JE.
+
+### Revenue Recognition Agent
+
+* Input: contracts JSON + revenue GL lines.
+* Output: contract-level recognition status, mis-timing issues, adjusting entries, ASC606 flags.
+* Prompt: Provide contract rules and ask LLM to map revenues to recognition methods (ratable, milestone).
+
+### Expense Categorization Agent
+
+* Input: expense GL lines, historical classifications.
+* Output: reclassification suggestions (account_code_from->to), confidence, sample invoices to reclassify.
+* Prompt: LLM to identify anomalies in expense classification.
+
+### Cash Flow Reconciliation Agent
+
+* Input: bank_statements, cash GL.
+* Output: unmatched items, suggested recon entries, outstanding checks/payments aged.
+* Prompt: LLM to give reasoning and next steps.
+
+### Consolidation Agent
+
+* Input: company-level adjusted trial balances, intercompany elimination entries.
+* Output: consolidated P&L/BS/CF JSON, GAAP adjustments, consolidation journal entries.
+* Prompt: LLM to summarize consolidation differences and major adjustments.
+
+### Reporting & Communication Agent
+
+* Input: consolidated numbers + variances + issues
+* Output: executive dashboard payload + email body + board-ready slide bullets + PDF generation command.
+* Prompt: LLM to produce professional executive summary and bullet-slide content.
+
+---
+
+# 8) LLM engineering best practices (short & concrete)
+
+1. **Separation of responsibilities**: numeric calc in code; LLM for language/classification/reasoning. (Prevents hallucination in math.)
+2. **Strict JSON schema validation**: After LLM response, run JSON schema validator (pydantic/zod). If validation fails, retry once with same prompt and temperature=0.
+3. **Temperature**: use low temperature (0 – 0.2) for deterministic outputs (journal entries, amounts); 0.3–0.5 for narrative commentary.
+4. **Few-shot examples**: include 2–3 high-quality examples in the prompt for commentary style.
+5. **Rate-limiting & error handling**: fallback to cached commentary if LLM fails 3 times; generate "needs_human" flags.
+6. **Prompt tokens**: trim historical context; pass only necessary rows (top variances, sample lines) to keep tokens low.
+
+---
+
+# 9) Validation tests & automation to pass evaluation criteria
+
+Map each evaluation section to automated checks you must include in CI:
+
+**Agent Implementation (40 pts)**
+
+* Unit tests for each agent function (simulate dataset).
+* Integration test: run orchestrator on sample dataset and assert `workflows` reach "completed" for 1 company within test timeout.
+
+**Autonomous Operation (20 pts)**
+
+* Cron/scheduler smoke test: trigger scheduled run and assert agent events flow correctly.
+* Event-driven test: insert trial_balance.ingested event and assert downstream agents run.
+
+**UI/UX Quality (15 pts)**
+
+* End-to-end test (Playwright): load dashboard, assert company cards update (via WebSocket) after running sample close.
+
+**Email & Notifications (10 pts)**
+
+* Test mailbox (SendGrid test mode): assert executive summary email created and contains links to UI.
+
+**Code Quality (10 pts)**
+
+* ESLint + Prettier + type checks (mypy/pyright).
+* Unit test coverage report.
+
+**Docs (5 pts)**
+
+* README with 1-click Docker Compose dev startup (<15 minutes). Include `seed_data` step. 
+
+You should include scripts:
+
+* `scripts/ci_run_full_close.sh` — spins up infra, loads dataset, runs orchestrator once, runs UI tests.
+* `scripts/validate_dataset.sh` — ensures Debits=Credits, Assets = Liab + Equity etc. (use dataset generator as ground truth). 
+
+---
+
+# 10) Implementation sprint plan (practical—4 sprints ≈ 40–50 hours)
+
+Sprint 0 — setup (4–6 hours)
+
+* Scaffold repo, Docker Compose (Postgres, Redis, backend, frontend).
+* Add data generator & load sample dataset. 
+
+Sprint 1 — core agents + orchestration (12–16 hours)
+
+* Implement Orchestrator, Trial Balance Validator, Variance Agent, basic Redis workflow state machine.
+* Unit tests for these agents.
+
+Sprint 2 — remaining agents + LLM integration (12–16 hours)
+
+* Implement Accrual, Intercompany, Revenue Recog, Expense Categorization, Cash Recon.
+* Integrate LLM adapter and prompt templates; wire to agents.
+
+Sprint 3 — consolidation, reporting, frontend + tests (12–16 hours)
+
+* Consolidation agent, Reporting agent, PDF export, email templates.
+* Frontend dashboard + WebSocket integration.
+* E2E tests + documentation + demo video script.
+
+---
+
+# 11) The “strong single prompt” (meta-prompt) to bootstrap the system
+
+Use this for the **Orchestrator** when you want the system to "run a full month-end close autonomously for period X".
+
+```
+SYSTEM:
+You are the Apex Capital Orchestrator (autonomous). Use event-driven workflow to run a full month-end close for period {{period}} across companies {{company_ids}}. Follow workflow:
+1) Ensure trial balances ingested for every company; if missing, ingest from storage.
+2) Run Trial Balance Validator → produce issues & reconciliation entries.
+3) For each company with validated TB: run Variance Analysis and Cash Flow Reconciliation in parallel.
+4) After those finish, run Accrual Verification -> Revenue Recognition -> Expense Categorization (sequential).
+5) Emit intercompany transactions to Intercompany Elimination; ensure net zero at consolidation.
+6) Run Consolidation and then Reporting (generate executive email + PDF).
+Make decisions deterministic and log every action in the workflow table. If any step returns 'needs_human' or 'critical', email stakeholders immediately and mark workflow 'blocked'. Output the final workflow JSON.
+```
+
+This single prompt plus the per-agent prompts above will let Agno orchestrator drive the agents autonomously.
+
+---
+
+# 12) Concrete examples & snippets (quick wins)
+
+* **Data validation snippet** (Python):
+
+```python
+def validate_trial_balance(df):
+    total_debits = df['debit'].sum()
+    total_credits = df['credit'].sum()
+    assert abs(total_debits - total_credits) < 0.01, "TB doesn't balance"
+```
+
+(Place in `scripts/validate_data.py`.)
+
+* **Redis workflow update example**:
+
+```python
+redis.hset(f"workflow:{company_id}:{period}", mapping={
+  "status":"trial_balance_validated",
+  "last_updated": datetime.utcnow().isoformat()
+})
+pubsub.publish("trial_balance.validated:"+company_id+":"+period, "{}")
+```
+
+---
+
+# 13) Delivery checklist you must complete before submission (tick-boxes)
+
+* [ ] All 10 agents implemented with JSON I/O and unit tests. 
+* [ ] Orchestrator runs end-to-end autonomously (demo video shows no manual clicks). 
+* [ ] Dataset loaded & validated using generator script. 
+* [ ] README with 15-min local setup + Docker Compose. 
+* [ ] UI dashboard real-time updates via WebSocket (Playwright e2e test).
+* [ ] Email templates & SendGrid test mode working.
+* [ ] Code quality: linting + types + tests.
+* [ ] Architecture diagram + agent flow diagrams included in docs.
+
+---
+
+# 14) Next steps I can do for you (pick any and I’ll implement right now)
+
+* A. Paste **full prompts** (JSON schema + few-shot examples) for **all 10 agents** (complete).
+* B. Generate a ready-to-run **docker-compose.yml** and minimal FastAPI + Celery skeleton (code) to start dev quickly.
+* C. Produce the **Playwright tests** and `ci_run_full_close.sh` script.
+* D. Create the **frontend Next.js skeleton** with sample dashboard and WebSocket stub.
+
+Bhai, bol — kaunsa chahiye pehle? Main abhi seedha woh cheez bana ke de dunga. 🔥
+
+---
+
+# References (your uploaded files)
+
+* Assignment & agent requirements: 
+* Dataset specifications (CSV shapes, intentional issues): 
+* Data generator script (use to seed dataset & adapt): 
+* README_MASTER (submission + evaluation criteria checklist): 
+
+---
+
+Bata bhai — kaunsa next step chahiye? (A/B/C/D above — pick one and I’ll dump the full code/prompt for that right away.)

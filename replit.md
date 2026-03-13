@@ -1,8 +1,8 @@
-# Workspace
+# Apex Capital Partners — Month-End Close Orchestration System
 
 ## Overview
 
-pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
+Full-stack AI agent orchestration platform for managing month-end financial close across 8 portfolio companies. Features 10 specialized AI agents (TypeScript classes with OpenAI integration), real-time WebSocket broadcasting, and a React dashboard.
 
 ## Stack
 
@@ -14,83 +14,116 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **Database**: PostgreSQL + Drizzle ORM
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec)
-- **Build**: esbuild (CJS bundle)
+- **Frontend**: React + Vite + Tailwind CSS v4
+- **Charts**: Recharts
+- **AI**: OpenAI GPT-4o-mini (via `openai` npm package)
+- **WebSocket**: socket.io
+- **Scheduling**: node-cron (daily 9AM + hourly health checks)
 
 ## Structure
 
 ```text
 artifacts-monorepo/
-├── artifacts/              # Deployable applications
-│   └── api-server/         # Express API server
-├── lib/                    # Shared libraries
+├── artifacts/
+│   ├── apex-dashboard/     # React + Vite frontend (previewPath: /)
+│   └── api-server/         # Express API + 10 AI agents + WebSocket
+├── lib/
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
 │   ├── api-client-react/   # Generated React Query hooks
 │   ├── api-zod/            # Generated Zod schemas from OpenAPI
 │   └── db/                 # Drizzle ORM schema + DB connection
-├── scripts/                # Utility scripts (single workspace package)
-│   └── src/                # Individual .ts scripts, run via `pnpm --filter @workspace/scripts run <script>`
-├── pnpm-workspace.yaml     # pnpm workspace (artifacts/*, lib/*, lib/integrations/*, scripts)
-├── tsconfig.base.json      # Shared TS options (composite, bundler resolution, es2022)
-├── tsconfig.json           # Root TS project references
-└── package.json            # Root package with hoisted devDeps
+├── scripts/
+│   └── src/seed.ts         # Database seed script (8 companies, 3 periods)
+└── pnpm-workspace.yaml
+```
+
+## Database Schema (8 Tables)
+
+- `companies` — 8 portfolio entities
+- `financials` — P&L, balance sheet, cash flow per company/period
+- `trial_balances` — individual GL account entries
+- `workflows` — per-company close workflow state + progress
+- `agent_logs` — audit trail of all agent actions
+- `issues` — flagged financial issues (missing accruals, variance flags, etc.)
+- `variances` — actual vs. budget analysis with AI commentary
+- `intercompany` — intercompany transaction tracking
+
+## 10 AI Agents (`artifacts/api-server/src/agents/`)
+
+1. **Orchestrator Agent** — Master controller, cron scheduler, runs all agents in sequence
+2. **Trial Balance Validator** — Validates debit/credit balance, finds miscategorizations
+3. **Variance Analysis Agent** — Compares actuals vs. budget, flags material variances
+4. **Accrual Verification Agent** — Checks for missing accruals (bonuses, insurance, etc.)
+5. **Revenue Recognition Agent** — ASC 606 compliance checks
+6. **Expense Categorization Agent** — Ensures expenses are classified correctly
+7. **Cash Reconciliation Agent** — Bank vs. book reconciliation
+8. **Intercompany Elimination Agent** — Flags unmatched intercompany transactions
+9. **Consolidation Agent** — Aggregates portfolio-wide financials
+10. **Reporting Agent** — Generates executive summaries
+
+Each agent extends `BaseAgent` which provides: DB logging, WebSocket broadcasting, and OpenAI integration for AI commentary generation.
+
+## 8 Portfolio Companies
+
+| ID | Name | Industry |
+|---|---|---|
+| techforge_saas | TechForge SaaS | SaaS |
+| precisionmfg_inc | PrecisionMfg Inc | Manufacturing |
+| retailco | RetailCo | Retail |
+| healthservices_plus | HealthServices Plus | Healthcare |
+| logisticspro | LogisticsPro | Logistics |
+| industrialsupply_co | IndustrialSupply Co | Industrial |
+| dataanalytics_corp | DataAnalytics Corp | Technology |
+| ecopackaging_ltd | EcoPackaging Ltd | Manufacturing |
+
+## Seeded Data Issues (Intentional)
+
+- **TechForge SaaS**: Missing year-end bonus accrual (~$280k)
+- **TechForge SaaS**: Revenue timing issue (18% above budget - Q2 pull-forward risk)
+- **PrecisionMfg Inc**: Marketing expenses miscategorized in COGS
+- **PrecisionMfg Inc**: COGS variance flagged
+- **LogisticsPro**: Cash reconciliation difference
+- **RetailCo**: Missing returns reserve
+
+## API Routes
+
+- `GET /api/healthz` — Health check
+- `GET /api/companies` — All companies with current period status
+- `GET /api/companies/:id` — Company detail with audit trail
+- `GET /api/companies/:id/financials` — Financial statements (IS, BS, CF)
+- `GET /api/companies/:id/variances` — AI variance analysis
+- `GET /api/companies/:id/issues` — Open issues
+- `GET /api/companies/:id/trial-balance` — GL entries
+- `GET /api/workflows/overview` — Portfolio-wide workflow summary
+- `POST /api/workflows/trigger` — Trigger full month-end close
+- `GET /api/agents/status` — All agent statuses
+- `GET /api/agents/logs` — Agent audit logs
+- `GET /api/reports/consolidated` — Consolidated financials + charts
+- `GET /api/reports/intercompany` — Intercompany eliminations
+
+## WebSocket
+
+socket.io at `/ws`, broadcasts `agent_update` events as agents run. Frontend connects via `wss://host/ws`.
+
+## Key Commands
+
+```bash
+# Run seed script
+pnpm --filter @workspace/scripts run seed
+
+# Run API server
+pnpm --filter @workspace/api-server run dev
+
+# Run frontend
+pnpm --filter @workspace/apex-dashboard run dev
+
+# Push DB schema
+pnpm --filter @workspace/db run push
+
+# Regenerate API client
+pnpm --filter @workspace/api-spec run codegen
 ```
 
 ## TypeScript & Composite Projects
 
-Every package extends `tsconfig.base.json` which sets `composite: true`. The root `tsconfig.json` lists all packages as project references. This means:
-
-- **Always typecheck from the root** — run `pnpm run typecheck` (which runs `tsc --build --emitDeclarationOnly`). This builds the full dependency graph so that cross-package imports resolve correctly. Running `tsc` inside a single package will fail if its dependencies haven't been built yet.
-- **`emitDeclarationOnly`** — we only emit `.d.ts` files during typecheck; actual JS bundling is handled by esbuild/tsx/vite...etc, not `tsc`.
-- **Project references** — when package A depends on package B, A's `tsconfig.json` must list B in its `references` array. `tsc --build` uses this to determine build order and skip up-to-date packages.
-
-## Root Scripts
-
-- `pnpm run build` — runs `typecheck` first, then recursively runs `build` in all packages that define it
-- `pnpm run typecheck` — runs `tsc --build --emitDeclarationOnly` using project references
-
-## Packages
-
-### `artifacts/api-server` (`@workspace/api-server`)
-
-Express 5 API server. Routes live in `src/routes/` and use `@workspace/api-zod` for request and response validation and `@workspace/db` for persistence.
-
-- Entry: `src/index.ts` — reads `PORT`, starts Express
-- App setup: `src/app.ts` — mounts CORS, JSON/urlencoded parsing, routes at `/api`
-- Routes: `src/routes/index.ts` mounts sub-routers; `src/routes/health.ts` exposes `GET /health` (full path: `/api/health`)
-- Depends on: `@workspace/db`, `@workspace/api-zod`
-- `pnpm --filter @workspace/api-server run dev` — run the dev server
-- `pnpm --filter @workspace/api-server run build` — production esbuild bundle (`dist/index.cjs`)
-- Build bundles an allowlist of deps (express, cors, pg, drizzle-orm, zod, etc.) and externalizes the rest
-
-### `lib/db` (`@workspace/db`)
-
-Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client instance and schema models.
-
-- `src/index.ts` — creates a `Pool` + Drizzle instance, exports schema
-- `src/schema/index.ts` — barrel re-export of all models
-- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (no models definitions exist right now)
-- `drizzle.config.ts` — Drizzle Kit config (requires `DATABASE_URL`, automatically provided by Replit)
-- Exports: `.` (pool, db, schema), `./schema` (schema only)
-
-Production migrations are handled by Replit when publishing. In development, we just use `pnpm --filter @workspace/db run push`, and we fallback to `pnpm --filter @workspace/db run push-force`.
-
-### `lib/api-spec` (`@workspace/api-spec`)
-
-Owns the OpenAPI 3.1 spec (`openapi.yaml`) and the Orval config (`orval.config.ts`). Running codegen produces output into two sibling packages:
-
-1. `lib/api-client-react/src/generated/` — React Query hooks + fetch client
-2. `lib/api-zod/src/generated/` — Zod schemas
-
-Run codegen: `pnpm --filter @workspace/api-spec run codegen`
-
-### `lib/api-zod` (`@workspace/api-zod`)
-
-Generated Zod schemas from the OpenAPI spec (e.g. `HealthCheckResponse`). Used by `api-server` for response validation.
-
-### `lib/api-client-react` (`@workspace/api-client-react`)
-
-Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHealthCheck`, `healthCheck`).
-
-### `scripts` (`@workspace/scripts`)
-
-Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+Every package extends `tsconfig.base.json` which sets `composite: true`. Always typecheck from root with `pnpm run typecheck`.

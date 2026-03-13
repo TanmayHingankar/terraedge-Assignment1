@@ -1,22 +1,30 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Apex Capital Partners Month-End Close Orchestration API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: companies
+    description: Portfolio company operations
+  - name: workflows
+    description: Workflow and orchestration operations
+  - name: agents
+    description: Agent status and logs
+  - name: financials
+    description: Financial data operations
+  - name: reports
+    description: Report generation
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +32,275 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /companies:
+    get:
+      operationId: getCompanies
+      tags: [companies]
+      summary: Get all portfolio companies
+      responses:
+        "200":
+          description: List of companies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Company"
+
+  /companies/{companyId}:
+    get:
+      operationId: getCompany
+      tags: [companies]
+      summary: Get a specific company
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Company details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyDetail"
+
+  /companies/{companyId}/financials:
+    get:
+      operationId: getCompanyFinancials
+      tags: [financials]
+      summary: Get financial statements for a company
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Financial statements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinancialStatements"
+
+  /companies/{companyId}/variances:
+    get:
+      operationId: getCompanyVariances
+      tags: [financials]
+      summary: Get variance analysis for a company
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Variance analysis
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VarianceItem"
+
+  /companies/{companyId}/issues:
+    get:
+      operationId: getCompanyIssues
+      tags: [financials]
+      summary: Get open issues for a company
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Open issues
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Issue"
+
+  /companies/{companyId}/trial-balance:
+    get:
+      operationId: getTrialBalance
+      tags: [financials]
+      summary: Get trial balance for a company
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trial balance entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrialBalanceEntry"
+
+  /workflows:
+    get:
+      operationId: getWorkflows
+      tags: [workflows]
+      summary: Get all workflow states
+      responses:
+        "200":
+          description: Workflow states
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkflowState"
+
+  /workflows/trigger:
+    post:
+      operationId: triggerWorkflow
+      tags: [workflows]
+      summary: Manually trigger month-end close
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TriggerWorkflowRequest"
+      responses:
+        "200":
+          description: Workflow triggered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriggerWorkflowResponse"
+
+  /workflows/overview:
+    get:
+      operationId: getWorkflowOverview
+      tags: [workflows]
+      summary: Get overall close progress overview
+      responses:
+        "200":
+          description: Overview metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowOverview"
+
+  /agents/status:
+    get:
+      operationId: getAgentStatus
+      tags: [agents]
+      summary: Get all agent statuses
+      responses:
+        "200":
+          description: Agent statuses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentStatus"
+
+  /agents/logs:
+    get:
+      operationId: getAgentLogs
+      tags: [agents]
+      summary: Get agent activity logs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+        - name: companyId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: agentName
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: severity
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent logs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentLog"
+
+  /reports/consolidated:
+    get:
+      operationId: getConsolidatedReport
+      tags: [reports]
+      summary: Get consolidated financial report across all companies
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Consolidated report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsolidatedReport"
+
+  /reports/intercompany:
+    get:
+      operationId: getIntercompanyReport
+      tags: [reports]
+      summary: Get intercompany eliminations report
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Intercompany report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntercompanyReport"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +311,532 @@ components:
       required:
         - status
 
+    Company:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        industry:
+          type: string
+        revenue:
+          type: number
+        employees:
+          type: integer
+        status:
+          type: string
+          enum: [green, yellow, red]
+        closeProgress:
+          type: number
+        currentPeriod:
+          type: string
+        issueCount:
+          type: integer
+        ebitda:
+          type: number
+        cashPosition:
+          type: number
+        growthRate:
+          type: number
+      required:
+        - id
+        - name
+        - industry
+        - revenue
+        - employees
+        - status
+        - closeProgress
+        - currentPeriod
+        - issueCount
+        - ebitda
+        - cashPosition
+        - growthRate
+
+    CompanyDetail:
+      allOf:
+        - $ref: "#/components/schemas/Company"
+        - type: object
+          properties:
+            auditTrail:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentLog"
+            recentIssues:
+              type: array
+              items:
+                $ref: "#/components/schemas/Issue"
+
+    FinancialStatements:
+      type: object
+      properties:
+        companyId:
+          type: string
+        period:
+          type: string
+        incomeStatement:
+          $ref: "#/components/schemas/IncomeStatement"
+        balanceSheet:
+          $ref: "#/components/schemas/BalanceSheet"
+        cashFlow:
+          $ref: "#/components/schemas/CashFlowStatement"
+      required:
+        - companyId
+        - period
+        - incomeStatement
+        - balanceSheet
+        - cashFlow
+
+    IncomeStatement:
+      type: object
+      properties:
+        revenue:
+          type: number
+        budgetRevenue:
+          type: number
+        priorRevenue:
+          type: number
+        cogs:
+          type: number
+        budgetCogs:
+          type: number
+        grossProfit:
+          type: number
+        budgetGrossProfit:
+          type: number
+        operatingExpenses:
+          type: number
+        budgetOpex:
+          type: number
+        ebitda:
+          type: number
+        budgetEbitda:
+          type: number
+        netIncome:
+          type: number
+      required:
+        - revenue
+        - budgetRevenue
+        - priorRevenue
+        - cogs
+        - budgetCogs
+        - grossProfit
+        - budgetGrossProfit
+        - operatingExpenses
+        - budgetOpex
+        - ebitda
+        - budgetEbitda
+        - netIncome
+
+    BalanceSheet:
+      type: object
+      properties:
+        cash:
+          type: number
+        accountsReceivable:
+          type: number
+        inventory:
+          type: number
+        totalAssets:
+          type: number
+        accountsPayable:
+          type: number
+        accruedExpenses:
+          type: number
+        deferredRevenue:
+          type: number
+        totalLiabilities:
+          type: number
+        equity:
+          type: number
+      required:
+        - cash
+        - accountsReceivable
+        - inventory
+        - totalAssets
+        - accountsPayable
+        - accruedExpenses
+        - deferredRevenue
+        - totalLiabilities
+        - equity
+
+    CashFlowStatement:
+      type: object
+      properties:
+        operatingCashFlow:
+          type: number
+        investingCashFlow:
+          type: number
+        financingCashFlow:
+          type: number
+        netCashFlow:
+          type: number
+        beginningCash:
+          type: number
+        endingCash:
+          type: number
+      required:
+        - operatingCashFlow
+        - investingCashFlow
+        - financingCashFlow
+        - netCashFlow
+        - beginningCash
+        - endingCash
+
+    VarianceItem:
+      type: object
+      properties:
+        id:
+          type: string
+        accountCode:
+          type: string
+        accountName:
+          type: string
+        actual:
+          type: number
+        budget:
+          type: number
+        priorPeriod:
+          type: number
+        varianceAmount:
+          type: number
+        variancePct:
+          type: number
+        materiality:
+          type: string
+          enum: [low, medium, high, critical]
+        commentary:
+          type: string
+        recommendedAction:
+          type: string
+        period:
+          type: string
+      required:
+        - id
+        - accountCode
+        - accountName
+        - actual
+        - budget
+        - priorPeriod
+        - varianceAmount
+        - variancePct
+        - materiality
+        - commentary
+        - recommendedAction
+        - period
+
+    Issue:
+      type: object
+      properties:
+        id:
+          type: string
+        companyId:
+          type: string
+        type:
+          type: string
+          enum: [missing_accrual, miscategorized, unreconciled, variance, revenue_timing, intercompany]
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        agentName:
+          type: string
+        status:
+          type: string
+          enum: [open, in_progress, resolved]
+        createdAt:
+          type: string
+        estimatedAmount:
+          type: number
+      required:
+        - id
+        - companyId
+        - type
+        - description
+        - severity
+        - agentName
+        - status
+        - createdAt
+        - estimatedAmount
+
+    TrialBalanceEntry:
+      type: object
+      properties:
+        accountCode:
+          type: string
+        accountName:
+          type: string
+        debit:
+          type: number
+        credit:
+          type: number
+        balance:
+          type: number
+        accountType:
+          type: string
+      required:
+        - accountCode
+        - accountName
+        - debit
+        - credit
+        - balance
+        - accountType
+
+    WorkflowState:
+      type: object
+      properties:
+        id:
+          type: string
+        companyId:
+          type: string
+        companyName:
+          type: string
+        period:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, completed, blocked, error]
+        progress:
+          type: number
+        currentStep:
+          type: string
+        completedSteps:
+          type: array
+          items:
+            type: string
+        blockedReason:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - companyId
+        - companyName
+        - period
+        - status
+        - progress
+        - currentStep
+        - completedSteps
+        - updatedAt
+
+    TriggerWorkflowRequest:
+      type: object
+      properties:
+        period:
+          type: string
+        companyIds:
+          type: array
+          items:
+            type: string
+      required:
+        - period
+
+    TriggerWorkflowResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        workflowIds:
+          type: array
+          items:
+            type: string
+      required:
+        - success
+        - message
+        - workflowIds
+
+    WorkflowOverview:
+      type: object
+      properties:
+        period:
+          type: string
+        totalCompanies:
+          type: integer
+        completedCompanies:
+          type: integer
+        inProgressCompanies:
+          type: integer
+        blockedCompanies:
+          type: integer
+        overallProgress:
+          type: number
+        totalRevenue:
+          type: number
+        totalEbitda:
+          type: number
+        totalCash:
+          type: number
+        totalIssues:
+          type: integer
+        criticalIssues:
+          type: integer
+        estimatedCompletionHours:
+          type: number
+      required:
+        - period
+        - totalCompanies
+        - completedCompanies
+        - inProgressCompanies
+        - blockedCompanies
+        - overallProgress
+        - totalRevenue
+        - totalEbitda
+        - totalCash
+        - totalIssues
+        - criticalIssues
+        - estimatedCompletionHours
+
+    AgentStatus:
+      type: object
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+          enum: [idle, running, completed, error]
+        currentCompany:
+          type: string
+        tasksCompleted:
+          type: integer
+        tasksPending:
+          type: integer
+        lastRun:
+          type: string
+        description:
+          type: string
+      required:
+        - name
+        - displayName
+        - status
+        - tasksCompleted
+        - tasksPending
+        - description
+
+    AgentLog:
+      type: object
+      properties:
+        id:
+          type: string
+        agentName:
+          type: string
+        agentDisplayName:
+          type: string
+        companyId:
+          type: string
+        companyName:
+          type: string
+        period:
+          type: string
+        action:
+          type: string
+        message:
+          type: string
+        severity:
+          type: string
+          enum: [info, warning, error, success]
+        payload:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+      required:
+        - id
+        - agentName
+        - agentDisplayName
+        - action
+        - message
+        - severity
+        - timestamp
+
+    ConsolidatedReport:
+      type: object
+      properties:
+        period:
+          type: string
+        generatedAt:
+          type: string
+        totalRevenue:
+          type: number
+        totalEbitda:
+          type: number
+        totalCash:
+          type: number
+        totalDebt:
+          type: number
+        revenueByCompany:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        ebitdaByCompany:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        monthlyTrend:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      required:
+        - period
+        - generatedAt
+        - totalRevenue
+        - totalEbitda
+        - totalCash
+        - totalDebt
+        - revenueByCompany
+        - ebitdaByCompany
+        - monthlyTrend
+
+    IntercompanyReport:
+      type: object
+      properties:
+        period:
+          type: string
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntercompanyTransaction"
+        totalEliminated:
+          type: number
+        uneliminated:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntercompanyTransaction"
+      required:
+        - period
+        - transactions
+        - totalEliminated
+        - uneliminated
+
+    IntercompanyTransaction:
+      type: object
+      properties:
+        id:
+          type: string
+        sellingEntity:
+          type: string
+        buyingEntity:
+          type: string
+        description:
+          type: string
+        amount:
+          type: number
+        eliminated:
+          type: boolean
+        date:
+          type: string
+      required:
+        - id
+        - sellingEntity
+        - buyingEntity
+        - description
+        - amount
+        - eliminated
+        - date
